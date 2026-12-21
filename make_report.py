@@ -1,0 +1,111 @@
+"""Build report.docx from results/backtest.csv and the scorer's chart."""
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from docx import Document
+from docx.oxml import OxmlElement
+from docx.shared import Inches, Pt
+
+from freight_model import AdditiveModel, clean, data_path, load
+
+raw, valid = load(data_path("train_test.csv")), load(data_path("validation.csv"))
+train, val = clean(raw), clean(valid)
+base = AdditiveModel().fit(train, raw["posted_rate"])
+frames = pd.concat([train, val])
+frames["rpm"] = base.predict_log(frames) - np.log(frames["distance"])
+corr = frames.groupby(frames["date"].dt.month)[["quote_signal", "rpm"]].apply(
+    lambda g: g["quote_signal"].corr(g["rpm"]))
+fig, ax = plt.subplots(figsize=(7, 2.6), dpi=180)
+names = pd.date_range("2025-01-01", periods=12, freq="MS").strftime("%b")
+ax.bar(names, corr, color=["#064A56"] * 10 + ["#C8553D"] * 2)
+ax.axhline(0, color="#455A60", lw=0.8)
+ax.set_ylabel("Correlation")
+ax.set_title("quote_signal vs expected rate per mile (Nov-Dec: prediction period)", fontsize=9, loc="left")
+ax.spines[["top", "right"]].set_visible(False)
+fig.tight_layout()
+fig.savefig("results/quote_signal.png")
+
+bt = pd.read_csv("results/backtest.csv")
+label = {**{f"future-{n}": f"Train Jan-{names[n-1]}, test {names[n]}-{names[n+1]}" for n in range(4, 9)},
+         "random": "Random 80/20 (reference only)",
+         **{f"cities-{i}": f"8 unseen cities, Sep-Oct (group {i+1})" for i in range(3)}}
+
+
+def table(doc, header, rows):
+    t = doc.add_table(rows=1, cols=len(header), style="Light Grid Accent 1")
+    for cell, text in zip(t.rows[0].cells, header):
+        cell.text = text
+    for row in rows:
+        for cell, text in zip(t.add_row().cells, row):
+            cell.text = str(text)
+    if len(header) > 3:
+        t.autofit = False
+        for row in t.rows:
+            row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+            for i, cell in enumerate(row.cells):
+                cell.width = Inches(2.1 if i == 0 else 0.72)
+        for i, col in enumerate(t.columns):
+            col.width = Inches(2.1 if i == 0 else 0.72)
+    doc.add_paragraph()
+
+
+doc = Document()
+doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Calibri", Pt(10.5)
+last = bt[(bt.fold == "future-8")].set_index("model").loc["final"]
+doc.add_heading("Freight rate prediction: validation report", 0)
+doc.add_paragraph(
+    f"The final model predicts Sep-Oct loads, after training only on Jan-Aug, with a mean absolute error of "
+    f"${last.mae_clean:.0f} ({last.mape_clean:.1f}%) on loads with valid labels. Including the roughly 1.4% of loads whose "
+    f"posted rate looks corrupted, the error is ${last.mae_all:.0f} ({last.mape_all:.1f}%).")
+doc.add_heading("How the data was split", 1)
+doc.add_paragraph(
+    "The labelled loads cover Jan-Oct 2025 and the loads to predict cover Nov-Dec 2025. The test therefore has to be "
+    "a forecast, so I trained on the earlier months and tested on the next two, repeated from five starting points. "
+    "A random split mixes the same days into both sides and hides errors in the overall price level.")
+doc.add_paragraph(
+    "About 12% of the loads to predict touch one of eight cities that never appear in training. I tested that case "
+    "separately by removing eight cities from training entirely, then predicting only their Sep-Oct loads.")
+doc.add_heading("Results", 1)
+rows = []
+for f in label:
+    g = bt[bt.fold == f].set_index("model")
+    rows.append([label[f], f"${g.mae_clean['final']:.0f}", f"{g.mape_clean['final']:.2f}%", f"${g.mae_all['final']:.0f}",
+                 f"${g.rmse_all['final']:.0f}", f"{g.mape_clean['additive_only']:.2f}%", f"{g.mape_clean['no_time_trend']:.2f}%"])
+table(doc, ["Split", "MAE, valid labels", "MAPE, valid labels", "MAE, all", "RMSE, all", "MAPE without trees", "MAPE without time trend"], rows)
+doc.add_paragraph(
+    "Error on all rows is dominated by the corrupted labels, which cannot be predicted from the inputs. "
+    "The time trend and yearly cycle hurt with only four months of history but help in every later split, and the final "
+    "model trains on ten months. I chose features using these same splits, so the scores may be slightly optimistic. "
+    "Ten months cannot fully confirm a yearly cycle; removing the cycle would lower Nov-Dec predictions by under 1%.")
+doc.add_heading("Data issues and treatment", 1)
+table(doc, ["Issue", "Evidence", "Treatment"], [
+    ["quote_signal is unstable", "Tracks rate per mile almost perfectly, but the direction flips between months; no relationship in Aug, Nov or Dec", "Excluded"],
+    ["Corrupted rates", f"{(~base.keep).sum()} loads priced at under half or over twice the expected rate, with a clear gap to the rest", "Excluded from training"],
+    ["Negative weights", f"{(raw.weight < 0).sum()} training and {(valid.weight < 0).sum()} prediction loads; rates fit the positive value", "Sign removed"],
+    ["Missing weight", f"{raw.weight.isna().sum()} training, {valid.weight.isna().sum()} prediction", "Typical weight (31,300 lb)"],
+    ["Missing market_index", f"{raw.market_index.isna().sum()} training, {valid.market_index.isna().sum()} prediction", "Same-day median"],
+    ["Distances of exactly 70 miles", f"{(raw.distance == 70).sum()} training, {(valid.distance == 70).sum()} prediction loads, some on lanes that are far longer in reality; their rates fit 70 miles", "Kept as given"],
+    ["Coordinates are not true city locations", "For example, Boston is placed at longitude -69.5 and Phoenix at latitude 28.8", "Used only as a smooth regional map, held flat south of the training cities (affects Laredo)"],
+    ["Unseen cities", "8 cities, 12% of prediction loads", "Location used instead of city name"],
+])
+doc.add_picture("results/quote_signal.png", width=Inches(6.2))
+doc.add_paragraph(
+    "Expected rate per mile comes from the model, because Nov-Dec have no labels. Adding quote_signal changed "
+    "backtest error only slightly, sometimes for the better, but it carries no information in the months being predicted.")
+doc.add_heading("Model", 1)
+doc.add_paragraph(
+    "Rates behave multiplicatively, so the model predicts the logarithm of the rate in two steps. A regularised linear "
+    "model covers distance, weight, equipment, region, market index, weekday, the rise in the last four weeks of each "
+    "quarter, and the time trend. LightGBM then corrects what is left using load attributes only. Tree models cannot "
+    "extend a trend past the training dates, so the linear part handles time.")
+doc.add_heading("December prediction", 1)
+doc.add_picture("scorer_results/candidate_december.png", width=Inches(6.4))
+dec = pd.read_csv(data_path("december_chart_inputs.csv")).predicted_rate
+doc.add_paragraph(
+    f"Predicted rates run from ${dec.min():.0f} to ${dec.max():.0f}. The weekly wave follows the market index and weekday; "
+    "the rise through the month is mainly the quarter-end effect seen in March, June and September. The December file has "
+    "no market index, so I used each day's median from the loads in validation.csv.")
+doc.save("report.docx")
