@@ -13,7 +13,12 @@ from backtest import FOLDS, split
 from freight_model import AdditiveModel, FreightRateModel, base_features, clean, data_path, load
 
 
-def make_tree(name: str):
+def make_tree(name: str, **params):
+    """Default settings for each tree model, overridden by any given params."""
+    return _default_tree(name).set_params(**params)
+
+
+def _default_tree(name: str):
     if name == "XGBoost":
         from xgboost import XGBRegressor
         return XGBRegressor(n_estimators=600, learning_rate=0.05, max_depth=6, min_child_weight=20,

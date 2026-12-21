@@ -109,13 +109,37 @@ city = cmp[cmp.fold.str.startswith("cities")].groupby("model").mape_clean.mean()
 table(doc, ["Model", "Average error", "Variance", "Unseen cities"], [
     [m, f"{g.mape_clean.mean()[m]:.2f}%", f"{g.mape_clean.var()[m]:.3f}", f"{city[m]:.2f}%"]
     for m in ("Final model", "Final with XGBoost", "LightGBM", "XGBoost", "Random Forest")])
-doc.add_picture("results/model_comparison.png", width=Inches(6.4))
+doc.add_picture("results/model_comparison.png", width=Inches(5.4))
 doc.add_paragraph(
     "Errors are MAPE on valid labels. Average and variance are across the five future test periods; with only five, "
     "small differences in variance are not meaningful. All models used the same splits, cleaned labels and input data. "
-    "The tree settings are sensible defaults, not tuned. The standalone trees mostly predict too low on future months "
+    "The tree settings here are sensible defaults; tuning is covered below. The standalone trees mostly predict too low on future months "
     "because they cannot extend the price trend. Replacing LightGBM with XGBoost inside the final model makes "
     "almost no difference.")
+doc.add_heading("Tuning the tree models", 1)
+tn = pd.read_csv("results/tuning.csv")
+tn["test"] = tn.fold.str.split("-").str[0]
+tn = tn.pivot_table(index=["model", "settings"], columns="test", values="mape_clean", dropna=False)
+fin = pd.read_csv("results/tuning.csv").query("model == 'Final model'")
+fin = fin.groupby(fin.fold.str.split("-").str[0]).mape_clean.mean()
+table(doc, ["Model", "Future, default", "Future, tuned", "Unseen cities, default", "Unseen cities, tuned"], [
+    ["Final model (not tuned here)", f"{fin.future:.2f}%", "-", f"{fin.cities:.2f}%", "-"]] + [
+    [m] + [f"{tn.loc[(m, s), c]:.2f}%" for c in ("future", "cities") for s in ("default", "tuned")]
+    for m in ("LightGBM", "XGBoost", "Random Forest")])
+doc.add_paragraph(
+    "I tried 14 random settings plus the defaults for each model, chose the best using January-June only, and tested on "
+    "three periods from July to October. The search kept LightGBM's defaults. The XGBoost and Random Forest settings that "
+    "won on January-June did no better on the July-October tests. On unseen cities, tuning helped Random Forest and hurt "
+    "XGBoost. The final model stayed ahead of every tuned model on both tests. "
+    "This was a small search; a larger one could find slightly better settings. The final model's features were chosen "
+    "using all the forward tests, which gives it a small advantage here.")
+doc.add_heading("Prediction ranges", 1)
+rc = pd.read_csv("results/range_check.csv").iloc[0]
+doc.add_paragraph(
+    f"Each prediction also has a 90% range, based on the errors in the forward tests. A range of about "
+    f"±{rc.checked_width_pct:.1f}%, set using May-Aug errors only, contained {rc.coverage_all:.1f}% of Sep-Oct loads, including those "
+    f"with corrupted rates, and {rc.coverage_unseen_cities:.1f}% of Sep-Oct loads touching unseen cities. The final ranges use "
+    f"May-Oct errors, which gives about ±{rc.final_width_pct:.1f}%. They are in results/prediction_ranges.csv.")
 doc.add_heading("December prediction", 1)
 doc.add_picture("scorer_results/candidate_december.png", width=Inches(6.4))
 dec = pd.read_csv(data_path("december_chart_inputs.csv")).predicted_rate

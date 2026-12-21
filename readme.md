@@ -1,5 +1,21 @@
 # Freight Rate Prediction Challenge
 
+## Solution by Samuel Edungbola
+
+The model predicts September-October loads, after training only on January-August, with an average error of
+**$32 per load (1.4%)**. Including the roughly 1.4% of loads with corrupted rates, the error is $88 (3.9%).
+
+It beats XGBoost, LightGBM and Random Forest used alone, mainly because tree models cannot extend a price trend into
+future months. Tuning the tree models did not close the gap.
+
+![Error and variance by model](results/model_comparison.png)
+
+- [Run instructions and files](SOLUTION.md)
+- [Validation report](report.pdf)
+- [Predictions](validation_predictions.csv), and the same with [90% ranges](results/prediction_ranges.csv)
+
+The original challenge instructions follow.
+
 See `Freight_Rate_ML_Assessment.pdf` for the assessment instructions.
 
 ## What to do
