@@ -1,4 +1,4 @@
-"""Build report.docx from results/backtest.csv and the scorer's chart."""
+"""Build report.docx from the saved results and the scorer's chart."""
 import matplotlib
 
 matplotlib.use("Agg")
@@ -56,6 +56,7 @@ doc = Document()
 doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Calibri", Pt(10.5)
 last = bt[(bt.fold == "future-8")].set_index("model").loc["final"]
 doc.add_heading("Freight rate prediction: validation report", 0)
+doc.add_paragraph("Samuel Edungbola")
 doc.add_paragraph(
     f"The final model predicts Sep-Oct loads, after training only on Jan-Aug, with a mean absolute error of "
     f"${last.mae_clean:.0f} ({last.mape_clean:.1f}%) on loads with valid labels. Including the roughly 1.4% of loads whose "
@@ -101,6 +102,20 @@ doc.add_paragraph(
     "model covers distance, weight, equipment, region, market index, weekday, the rise in the last four weeks of each "
     "quarter, and the time trend. LightGBM then corrects what is left using load attributes only. Tree models cannot "
     "extend a trend past the training dates, so the linear part handles time.")
+doc.add_heading("Comparison with standalone tree models", 1)
+cmp = pd.read_csv("results/model_comparison.csv")
+g = cmp[cmp.fold.str.startswith("future")].groupby("model")
+city = cmp[cmp.fold.str.startswith("cities")].groupby("model").mape_clean.mean()
+table(doc, ["Model", "Average error", "Variance", "Unseen cities"], [
+    [m, f"{g.mape_clean.mean()[m]:.2f}%", f"{g.mape_clean.var()[m]:.3f}", f"{city[m]:.2f}%"]
+    for m in ("Final model", "Final with XGBoost", "LightGBM", "XGBoost", "Random Forest")])
+doc.add_picture("results/model_comparison.png", width=Inches(6.4))
+doc.add_paragraph(
+    "Errors are MAPE on valid labels. Average and variance are across the five future test periods; with only five, "
+    "small differences in variance are not meaningful. All models used the same splits, cleaned labels and input data. "
+    "The tree settings are sensible defaults, not tuned. The standalone trees mostly predict too low on future months "
+    "because they cannot extend the price trend. Replacing LightGBM with XGBoost inside the final model makes "
+    "almost no difference.")
 doc.add_heading("December prediction", 1)
 doc.add_picture("scorer_results/candidate_december.png", width=Inches(6.4))
 dec = pd.read_csv(data_path("december_chart_inputs.csv")).predicted_rate
@@ -108,4 +123,6 @@ doc.add_paragraph(
     f"Predicted rates run from ${dec.min():.0f} to ${dec.max():.0f}. The weekly wave follows the market index and weekday; "
     "the rise through the month is mainly the quarter-end effect seen in March, June and September. The December file has "
     "no market index, so I used each day's median from the loads in validation.csv.")
+doc.core_properties.author, doc.core_properties.comments = "Samuel Edungbola", ""
+doc.core_properties.title = "Freight rate prediction: validation report"
 doc.save("report.docx")

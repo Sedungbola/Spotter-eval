@@ -1,3 +1,6 @@
 .venv/
 __pycache__/
 .DS_Store
+.claude/
+local/
+freight-rate-ml-assessment*.pdf

@@ -12,6 +12,8 @@ pip install -r requirements-solution.txt
 python predict.py       # writes validation_predictions.csv, fills december-chart-inputs.csv
 python score.py --predictions validation_predictions.csv --december-predictions december-chart-inputs.csv
 python backtest.py      # writes results/backtest.csv
+python compare_models.py  # writes results/model_comparison.csv
+python plot_models.py   # writes results/model_comparison.png
 python make_report.py   # writes report.docx
 ```
 
@@ -25,5 +27,6 @@ second, pass `data/december_chart_inputs.csv` to `score.py`.
 
 - `freight_model.py`: cleaning, features and models
 - `backtest.py`: forward-in-time, unseen-city and random splits
+- `compare_models.py`, `plot_models.py`: XGBoost, LightGBM and Random Forest against the final model
 - `predict.py`: trains on all labelled data and writes predictions
 - `make_report.py`: builds the report
