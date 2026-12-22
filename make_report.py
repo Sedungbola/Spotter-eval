@@ -18,13 +18,21 @@ frames = pd.concat([train, val])
 frames["rpm"] = base.predict_log(frames) - np.log(frames["distance"])
 corr = frames.groupby(frames["date"].dt.month)[["quote_signal", "rpm"]].apply(
     lambda g: g["quote_signal"].corr(g["rpm"]))
-fig, ax = plt.subplots(figsize=(7, 2.6), dpi=180)
+fig, ax = plt.subplots(figsize=(7.4, 2.8), dpi=180)
 names = pd.date_range("2025-01-01", periods=12, freq="MS").strftime("%b")
-ax.bar(names, corr, color=["#064A56"] * 10 + ["#C8553D"] * 2)
-ax.axhline(0, color="#455A60", lw=0.8)
-ax.set_ylabel("Correlation")
-ax.set_title("quote_signal vs expected rate per mile (Nov-Dec: prediction period)", fontsize=9, loc="left")
-ax.spines[["top", "right"]].set_visible(False)
+ax.axvspan(9.5, 11.5, color="#EEF1F2", zorder=0)
+ax.text(10.5, 1.12, "Months to predict", ha="center", fontsize=9, color="#1F2A2E", fontweight="bold")
+ax.bar(names, corr, width=0.7, color="#064A56", zorder=2)
+for i, value in enumerate(corr):
+    if abs(value) < 0.1:  # too small to see as a bar
+        ax.text(i, 0.08, f"{value:.2f}".replace("-0.00", "0.00"), ha="center", va="bottom", fontsize=9, color="#1F2A2E", fontweight="bold")
+ax.axhline(0, color="#455A60", lw=0.8, zorder=1)
+ax.set_ylim(-1.15, 1.3)
+ax.set_yticks([-1, -0.5, 0, 0.5, 1])
+ax.set_ylabel("Correlation", color="#455A60")
+ax.grid(axis="y", color="#E3E8EA", lw=0.8, zorder=0)
+ax.spines[["top", "right", "left"]].set_visible(False)
+ax.tick_params(length=0, colors="#455A60")
 fig.tight_layout()
 fig.savefig("results/quote_signal.png")
 
@@ -92,9 +100,14 @@ table(doc, ["Issue", "Evidence", "Treatment"], [
     ["Coordinates are not true city locations", "For example, Boston is placed at longitude -69.5 and Phoenix at latitude 28.8", "Used only as a smooth regional map, held flat south of the training cities (affects Laredo)"],
     ["Unseen cities", "8 cities, 12% of prediction loads", "Location used instead of city name"],
 ])
-doc.add_picture("results/quote_signal.png", width=Inches(6.2))
+doc.add_heading("Why quote_signal was excluded", 2)
 doc.add_paragraph(
-    "Expected rate per mile comes from the model, because Nov-Dec have no labels. Adding quote_signal changed "
+    "The chart shows, for each month, how closely quote_signal follows the expected rate per mile (1 or -1 is a perfect "
+    "match, 0 is no relationship). It matches almost perfectly in most months, but the direction flips, and in August, "
+    "November and December there is no relationship at all.").paragraph_format.keep_with_next = True
+doc.add_picture("results/quote_signal.png", width=Inches(6.0))
+doc.add_paragraph(
+    "Expected rate per mile comes from the model, because Nov-Dec have no prices. Adding quote_signal changed "
     "backtest error only slightly, sometimes for the better, but it carries no information in the months being predicted.")
 doc.add_heading("Model", 1)
 doc.add_paragraph(
